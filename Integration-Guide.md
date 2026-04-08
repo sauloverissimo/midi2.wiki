@@ -2,9 +2,35 @@
 
 ## Adding midi2 to Your Project
 
-midi2 is designed to be vendorized -- copy the `src/` files into your project tree. No build system required, no package manager dependency.
+midi2 is designed to be vendorized -- copy into your project tree. No build system required, no package manager dependency.
 
-### Option 1: Copy source files
+### Option 1: Pair (recommended)
+
+Copy two files: `dist/midi2.h` + `dist/midi2.c`. Your build system compiles `midi2.c` alongside your code. No special defines needed.
+
+```c
+// In your code -- just include the header
+#include "midi2.h"
+```
+
+This works naturally with platforms that auto-compile `.c` files (Arduino, Teensy, PlatformIO, ESP-IDF components).
+
+### Option 2: Single-header (alternative)
+
+Copy one file: `dist/midi2.h`. Use the stb-style pattern:
+
+```c
+// In any file -- declarations + inline functions
+#include "midi2.h"
+
+// In exactly ONE .c file -- generates the implementation
+#define MIDI2_IMPLEMENTATION
+#include "midi2.h"
+```
+
+### Option 3: Multi-module (selective inclusion)
+
+Copy individual source files from `src/` for finer control over what gets compiled:
 
 ```bash
 cp midi2/src/midi2_msg.h       your_project/lib/midi2/
@@ -15,18 +41,28 @@ cp midi2/src/midi2_proc.*      your_project/lib/midi2/
 
 Add `lib/midi2/` to your include path. Compile the `.c` files with your project.
 
-### Option 2: Git submodule
+### Option 4: Git submodule
 
 ```bash
 git submodule add https://github.com/sauloverissimo/midi2.git lib/midi2
 ```
 
-### Option 3: PlatformIO
+### Option 5: PlatformIO
 
 `library.json` is included. Add to your `platformio.ini`:
 
 ```ini
 lib_deps = https://github.com/sauloverissimo/midi2.git
+```
+
+## Project Structure
+
+```
+midi2/
+  src/      Multi-module sources (development, PlatformIO)
+  dist/     Amalgamated midi2.h + midi2.c (vendoring)
+  tools/    amalgamate.sh (generates dist/ from src/)
+  test/     252 tests across 8 test suites
 ```
 
 ## Which Modules to Include
@@ -43,7 +79,25 @@ Pick only what you need:
 | Typed CI callbacks | + `midi2_ci_dispatch.h/.c` |
 | Quick CI auto-responder | + `midi2_ci.h/.c` |
 
-## CMake Example
+## Build Examples
+
+### Pair (any build system)
+
+```bash
+# Just compile midi2.c with your project
+gcc -std=c99 -c midi2.c -o midi2.o
+gcc -std=c99 your_app.c midi2.o -o your_app
+```
+
+### CMake (pair)
+
+```cmake
+add_library(midi2 STATIC midi2.c)
+target_include_directories(midi2 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_features(midi2 PRIVATE c_std_99)
+```
+
+### CMake (multi-module)
 
 ```cmake
 add_library(midi2 STATIC
@@ -57,25 +111,22 @@ target_include_directories(midi2 PUBLIC lib/midi2)
 target_compile_features(midi2 PRIVATE c_std_99)
 ```
 
-## ESP-IDF Example (CMakeLists.txt component)
+### ESP-IDF component
 
 ```cmake
 idf_component_register(
-    SRCS "midi2_dispatch.c" "midi2_proc.c" "midi2_ci_dispatch.c" "midi2_ci.c" "midi2_conv.c"
+    SRCS "midi2.c"
     INCLUDE_DIRS "."
 )
 ```
 
-## Arduino IDE
+### Arduino / Teensy
 
-Copy the `src/` files into your Arduino library folder. The `.h` files include `extern "C"` guards, so they work directly from C++ sketches.
+Copy `midi2.h` + `midi2.c` into your project or library folder. The build system compiles `midi2.c` automatically. The header includes `extern "C"` guards, so it works directly from C++ sketches.
 
-## Makefile (bare metal)
+### Makefile (bare metal)
 
 ```makefile
-MIDI2_SRC = midi2_dispatch.c midi2_proc.c midi2_ci_dispatch.c midi2_ci.c midi2_conv.c
-MIDI2_OBJ = $(MIDI2_SRC:.c=.o)
-
-%.o: %.c
+midi2.o: midi2.c midi2.h
     $(CC) -std=c99 -I. -c $< -o $@
 ```
