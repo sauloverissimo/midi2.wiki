@@ -1,132 +1,132 @@
 # Integration Guide
 
-## Adding midi2 to Your Project
+midi2 is published on the Arduino Library Manager and the PlatformIO Registry. CMake projects pick it up via `find_package` or `FetchContent`. ESP-IDF projects pull it as a managed component.
 
-midi2 is designed to be vendorized -- copy into your project tree. No build system required, no package manager dependency.
+Pick the path that matches your build flow.
 
-### Option 1: Pair (recommended)
+## Arduino IDE / arduino-cli
 
-Copy two files: `dist/midi2.h` + `dist/midi2.c`. Your build system compiles `midi2.c` alongside your code. No special defines needed.
-
-```c
-// In your code -- just include the header
-#include "midi2.h"
+```bash
+arduino-cli lib update-index
+arduino-cli lib install midi2
 ```
 
-This works naturally with platforms that auto-compile `.c` files (Arduino, Teensy, PlatformIO, ESP-IDF components).
+In the IDE, search `midi2` in the Library Manager and click Install. Two reference sketches appear under **File > Examples > midi2**: `BasicUsage` and `CIDiscovery`. Sketch include:
 
-### Option 2: Single-header (alternative)
+```cpp
+#include <midi2.h>
+```
 
-Copy one file: `dist/midi2.h`. Use the stb-style pattern:
+## PlatformIO
+
+```ini
+lib_deps = sauloverissimo/midi2 @ ^0.3.3
+```
+
+The Registry resolves the modular `src/*.c` layout via `library.json` (`srcDir = src`).
+
+## ESP-IDF (Component Manager)
+
+`main/idf_component.yml`:
+
+```yaml
+dependencies:
+  midi2:
+    git: https://github.com/sauloverissimo/midi2.git
+    version: ">=0.3.3"
+```
+
+`main/CMakeLists.txt` lists `midi2` in `REQUIRES`:
+
+```cmake
+idf_component_register(
+    SRCS "main.c"
+    INCLUDE_DIRS "."
+    REQUIRES midi2
+)
+```
+
+The Component Manager clones midi2 into `managed_components/midi2`. ESP-IDF picks the directory up as a regular component because the top-level `CMakeLists.txt` detects `ESP_PLATFORM` and routes to `idf_component_register`.
+
+## CMake (find_package + FetchContent)
+
+```cmake
+if(NOT TARGET midi2)
+  find_package(midi2 0.3.3 QUIET CONFIG)
+  if(NOT midi2_FOUND)
+    include(FetchContent)
+    FetchContent_Declare(midi2
+      GIT_REPOSITORY https://github.com/sauloverissimo/midi2.git
+      GIT_TAG        v0.3.3)
+    FetchContent_MakeAvailable(midi2)
+  endif()
+endif()
+
+target_link_libraries(my_target PRIVATE midi2::midi2)
+```
+
+Three layers of fallback in this order:
+1. Parent project already declared a `midi2` target (`add_subdirectory` / FetchContent of a parent that pulled it).
+2. System install / vcpkg / conan.
+3. FetchContent from GitHub.
+
+## Single-header (stb-style)
+
+For projects that prefer dropping a single header into their tree:
 
 ```c
-// In any file -- declarations + inline functions
-#include "midi2.h"
-
-// In exactly ONE .c file -- generates the implementation
 #define MIDI2_IMPLEMENTATION
 #include "midi2.h"
 ```
 
-### Option 3: Multi-module (selective inclusion)
+`dist/midi2.h` is the amalgamated header. Use it in exactly one `.c` file.
 
-Copy individual source files from `src/` for finer control over what gets compiled:
+## Manual vendor (amalgam pair)
 
-```bash
-cp midi2/src/midi2_msg.h       your_project/lib/midi2/
-cp midi2/src/midi2_dispatch.*  your_project/lib/midi2/
-cp midi2/src/midi2_proc.*      your_project/lib/midi2/
-# ... add whichever modules you need
+Download `dist/midi2.h` and `dist/midi2.c` from the [release page](https://github.com/sauloverissimo/midi2/releases). Drop both into your tree. Compile `midi2.c` alongside the project.
+
+```c
+#include "midi2.h"
 ```
 
-Add `lib/midi2/` to your include path. Compile the `.c` files with your project.
+Works with Arduino, PlatformIO, ESP-IDF, CMake, Make, plain `gcc`.
 
-### Option 4: Git submodule
+## Module-by-module (selective)
 
-```bash
-git submodule add https://github.com/sauloverissimo/midi2.git lib/midi2
+For finer control, copy individual files from `src/`:
+
+```
+midi2_msg.h          Always needed. Header-only.
+  +- midi2_dispatch  Typed UMP callbacks.
+  +- midi2_proc      SysEx reassembly, group filtering, fragmenters.
+  +- midi2_conv      MIDI 1.0 byte stream to UMP.
+  +- midi2_ci_msg    MIDI-CI message construction and parsing.
+       +- midi2_ci_dispatch  Typed CI callbacks.
+       +- midi2_ci           Convenience CI responder.
 ```
 
-### Option 5: PlatformIO
+Add `src/` to the include path. Compile only the modules you use.
 
-`library.json` is included. Add to your `platformio.ini`:
-
-```ini
-lib_deps = https://github.com/sauloverissimo/midi2.git
-```
-
-## Project Structure
+## Project layout
 
 ```
 midi2/
-  src/      Multi-module sources (development, PlatformIO)
-  dist/     Amalgamated midi2.h + midi2.c (vendoring)
-  tools/    amalgamate.sh (generates dist/ from src/)
-  test/     321 tests across 8 test suites
+  src/      Modular sources (Arduino IDE auto-compiles, PlatformIO via srcDir)
+  dist/     Amalgamated midi2.{h,c} (single-header / vendor pair / CMake target)
+  tools/    amalgamate.sh (regenerates dist/ from src/)
+  test/     321 tests across 8 suites
 ```
 
-## Which Modules to Include
+## Which modules to include
 
-Pick only what you need:
-
-| Use case | Include these |
-|----------|-------------|
+| Use case | Pick |
+|---|---|
 | Just build/parse UMP messages | `midi2_msg.h` (header-only, zero cost) |
 | Typed UMP callbacks | + `midi2_dispatch.h/.c` |
-| SysEx reassembly, group filtering | + `midi2_proc.h/.c` |
+| SysEx reassembly, group filtering, Stream/SysEx8 fragmenters | + `midi2_proc.h/.c` |
 | Receive MIDI 1.0 Serial/DIN | + `midi2_conv.h/.c` |
 | Build/parse MIDI-CI messages | + `midi2_ci_msg.h` (header-only) |
 | Typed CI callbacks | + `midi2_ci_dispatch.h/.c` |
-| Quick CI auto-responder | + `midi2_ci.h/.c` |
+| Convenience CI responder (Discovery, Profiles, PE, PI) | + `midi2_ci.h/.c` |
 
-## Build Examples
-
-### Pair (any build system)
-
-```bash
-# Just compile midi2.c with your project
-gcc -std=c99 -c midi2.c -o midi2.o
-gcc -std=c99 your_app.c midi2.o -o your_app
-```
-
-### CMake (pair)
-
-```cmake
-add_library(midi2 STATIC midi2.c)
-target_include_directories(midi2 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_compile_features(midi2 PRIVATE c_std_99)
-```
-
-### CMake (multi-module)
-
-```cmake
-add_library(midi2 STATIC
-    lib/midi2/midi2_dispatch.c
-    lib/midi2/midi2_proc.c
-    lib/midi2/midi2_ci_dispatch.c
-    lib/midi2/midi2_ci.c
-    lib/midi2/midi2_conv.c
-)
-target_include_directories(midi2 PUBLIC lib/midi2)
-target_compile_features(midi2 PRIVATE c_std_99)
-```
-
-### ESP-IDF component
-
-```cmake
-idf_component_register(
-    SRCS "midi2.c"
-    INCLUDE_DIRS "."
-)
-```
-
-### Arduino / Teensy
-
-Copy `midi2.h` + `midi2.c` into your project or library folder. The build system compiles `midi2.c` automatically. The header includes `extern "C"` guards, so it works directly from C++ sketches.
-
-### Makefile (bare metal)
-
-```makefile
-midi2.o: midi2.c midi2.h
-    $(CC) -std=c99 -I. -c $< -o $@
-```
+The amalgamated `dist/midi2.{h,c}` carries every module; package-manager paths above always pull the full set.
