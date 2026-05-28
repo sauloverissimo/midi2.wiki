@@ -1,6 +1,6 @@
 # Integration Guide
 
-midi2 is published on the Arduino Library Manager and the PlatformIO Registry. CMake projects pick it up via `find_package` or `FetchContent`. ESP-IDF projects pull it as a managed component.
+midi2 is published on the Arduino Library Manager, the PlatformIO Registry, and the ESP Component Registry. CMake projects pick it up via `find_package` or `FetchContent`. Zephyr applications add it as a west module.
 
 Pick the path that matches your build flow.
 
@@ -20,7 +20,7 @@ In the IDE, search `midi2` in the Library Manager and click Install. Two referen
 ## PlatformIO
 
 ```ini
-lib_deps = sauloverissimo/midi2 @ ^0.3.3
+lib_deps = sauloverissimo/midi2 @ ^0.5.0
 ```
 
 The Registry resolves the modular `src/*.c` layout via `library.json` (`srcDir = src`).
@@ -31,33 +31,43 @@ The Registry resolves the modular `src/*.c` layout via `library.json` (`srcDir =
 
 ```yaml
 dependencies:
-  midi2:
-    git: https://github.com/sauloverissimo/midi2.git
-    version: ">=0.3.3"
+  idf: ">=5.0"
+  sauloverissimo/midi2: ">=0.5.0"
 ```
 
-`main/CMakeLists.txt` lists `midi2` in `REQUIRES`:
+`idf.py reconfigure` drops the component into `managed_components/midi2/`. ESP-IDF picks the directory up as a regular component because the top-level `CMakeLists.txt` detects `ESP_PLATFORM` and routes to `idf_component_register` with the modular `src/midi2_*.c` set.
 
-```cmake
-idf_component_register(
-    SRCS "main.c"
-    INCLUDE_DIRS "."
-    REQUIRES midi2
-)
+## Zephyr (west module)
+
+Add midi2 to your application's `west.yml`:
+
+```yaml
+manifest:
+  projects:
+    - name: midi2
+      url: https://github.com/sauloverissimo/midi2
+      revision: v0.5.0
+      path: modules/lib/midi2
 ```
 
-The Component Manager clones midi2 into `managed_components/midi2`. ESP-IDF picks the directory up as a regular component because the top-level `CMakeLists.txt` detects `ESP_PLATFORM` and routes to `idf_component_register`.
+Enable in `prj.conf`:
+
+```
+CONFIG_MIDI2=y
+```
+
+`west build` picks up the module via `zephyr/module.yml` and compiles the modular `src/midi2_*.c` set under Zephyr's CMake. midi2 stays at the message layer; pair with the Zephyr USB MIDI 2.0 device class (`CONFIG_USBD_MIDI2`) for USB UMP I/O, or with the Network MIDI 2.0 stack for IP transport. A flash-ready example for the Raspberry Pi Pico lives under [`examples/rpi-pico-device-zephyr/`](https://github.com/sauloverissimo/midi2/tree/main/examples/rpi-pico-device-zephyr).
 
 ## CMake (find_package + FetchContent)
 
 ```cmake
 if(NOT TARGET midi2)
-  find_package(midi2 0.3.3 QUIET CONFIG)
+  find_package(midi2 0.5.0 QUIET CONFIG)
   if(NOT midi2_FOUND)
     include(FetchContent)
     FetchContent_Declare(midi2
       GIT_REPOSITORY https://github.com/sauloverissimo/midi2.git
-      GIT_TAG        v0.3.3)
+      GIT_TAG        v0.5.0)
     FetchContent_MakeAvailable(midi2)
   endif()
 endif()
@@ -89,7 +99,7 @@ Download `dist/midi2.h` and `dist/midi2.c` from the [release page](https://githu
 #include "midi2.h"
 ```
 
-Works with Arduino, PlatformIO, ESP-IDF, CMake, Make, plain `gcc`.
+Works with Arduino, PlatformIO, ESP-IDF, Zephyr, CMake, Make, plain `gcc`.
 
 ## Module-by-module (selective)
 
@@ -113,8 +123,9 @@ Add `src/` to the include path. Compile only the modules you use.
 midi2/
   src/      Modular sources (Arduino IDE auto-compiles, PlatformIO via srcDir)
   dist/     Amalgamated midi2.{h,c} (single-header / vendor pair / CMake target)
+  zephyr/   west module manifest (module.yml, CMakeLists.txt, Kconfig)
   tools/    amalgamate.sh (regenerates dist/ from src/)
-  test/     321 tests across 8 suites
+  test/     350 tests across 8 suites
 ```
 
 ## Which modules to include
